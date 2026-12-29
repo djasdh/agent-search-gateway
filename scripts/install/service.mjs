@@ -1,5 +1,5 @@
 /**
- * agent_search_gateway 用户级自启服务安装器（跨平台共享实现）
+ * agent-search-gateway 用户级自启服务安装器（跨平台共享实现）
  *
  * 由一键安装器调用，把 bin/asg.mjs serve 注册为当前用户登录后自动启动的前台
  * supervisor：

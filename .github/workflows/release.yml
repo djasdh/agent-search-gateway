@@ -22,7 +22,7 @@ env:
 
 jobs:
   platform:
-    if: github.repository == 'djasdh/agent_search_gateway'
+    if: github.repository == 'djasdh/agent-search-gateway'
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +41,7 @@ jobs:
 
   publish:
     needs: platform
-    if: github.repository == 'djasdh/agent_search_gateway' && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+    if: github.repository == 'djasdh/agent-search-gateway' && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     permissions:
       contents: write
     runs-on: ubuntu-latest

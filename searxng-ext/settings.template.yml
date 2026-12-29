@@ -1,4 +1,4 @@
-# agent_search_gateway —— searxng 配置模板
+# agent-search-gateway —— searxng 配置模板
 #
 # 一键安装器（scripts/install/deps/searxng.mjs）读取本模板，替换 ${VAR}
 # 占位符后生成 data/deps/searxng/settings.yml。

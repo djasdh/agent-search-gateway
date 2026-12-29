@@ -1,5 +1,22 @@
 # 更新日志
 
+## 0.7.0 — 2026-12-29
+
+**0.7.0 正式版**：Agent 可以按任务发现和安装适配器，在一次 Python 调用中组合多个平台的数据，在本机完成筛选、计算和文件生成。安装与接入示例见 [README](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0/README.md)。
+
+### 搜索与数据处理
+
+- **适配器仓库**：用 `discover("历史天气", repository=True, group_by="adapter")` 查找[官方仓库](https://github.com/djasdh/asg-adapters)中的适配器，把选中的记录传给 `install()` 即可安装并加载。支持按业务别名检索，可选语义检索。
+- **对象寻址与长文续读**：`fetch` 可直接读取 URL、搜索结果的 `ref` 和关联对象。普通 URL 与 `web@` 支持 `offset` 和 `max_chars` 分段读取。
+- **搜索分页与字段选择**：结果快照在本地保留 7 天，翻页无需重新请求上游。可用 `fields` 精简结果，用 `timeout_ms` 设置搜索时间预算。
+- **来源调度**：搜索和抓取支持轮询、按优先级选源和额度管理。用 `asg engines status` 查看来源状态与本地预算。
+
+### 从 0.6.2 升级
+
+- 项目更名为 `agent-search-gateway`。新安装使用连字符目录；旧默认目录已有安装且新目录不存在时，安装器会沿用原目录。网关需要支持内置 `node:sqlite` 的 Node.js，推荐 22.13+ 的 LTS 版本。
+- MCP `search` 用 `limit` 替代 `num_results`，`engines` 和 `categories` 改用字符串数组。MCP 与 Python 的 `fetch` 用 `target` 替代 `url`。CLI 原有选项保留。
+- Python `search` 与 `discover` 返回分页对象，用 `result["results"]` 读取当前页，直接迭代可按需翻页。MCP `python` 的结构化退出码字段由 `exitCode` 改为 `exit_code`。
+
 ## 0.7.0-rc.3 — 2026-12-26
 
 **第三个候选版。** 现在可以直接用业务问句查找适配器能力。例如，`discover("查找学术论文", repository=True)` 会在已启用的仓库中查找候选，无需事先知道适配器名。
@@ -8,12 +25,12 @@
 
 - MCP `search_capabilities` 和 Python `discover` 的默认模糊检索融合 Fuse.js 与 BM25，中文按相邻双字、英文按词匹配。先对候选排序和去重，再分页；仓库按适配器聚合时也使用完整的排序结果。
 - 对象可通过 `objects[].aliases` 声明业务别名，供本地和仓库检索。发现记录可同时返回别名、说明、引用模板和示例。读取对象仍使用原有 `ref`，安装仍使用适配器 ID 或仓库记录。
-- 单类别搜索源可通过 `search_engines[].discovery` 补充能力说明与别名。这些字段只用于发现和展示，不改变选源或类别路由。详见[扩展契约](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.3/docs/extension-v2-contract.md)。
+- 单类别搜索源可通过 `search_engines[].discovery` 补充能力说明与别名。这些字段只用于发现和展示，不改变选源或类别路由。详见[扩展契约](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.3/docs/extension-v2-contract.md)。
 
 ### 升级与配置
 
 - 通过安装脚本指定 `--version 0.7.0-rc.3`。默认使用本地文本检索，无需下载模型；旧版适配器和仓库索引可省略新增字段。
-- 如需语义检索，在 `gateway.yaml` 中同时开启 `embedding.enabled` 和 `embedding.discovery`。模糊查询和能力说明会发往配置的向量服务；服务不可用时回退到文本检索。`exact` 和 `regex` 不请求向量服务。可按[本地 CPU 部署指南](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.3/scripts/local-embedding/README.md)运行独立的 E5 服务。
+- 如需语义检索，在 `gateway.yaml` 中同时开启 `embedding.enabled` 和 `embedding.discovery`。模糊查询和能力说明会发往配置的向量服务；服务不可用时回退到文本检索。`exact` 和 `regex` 不请求向量服务。可按[本地 CPU 部署指南](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.3/scripts/local-embedding/README.md)运行独立的 E5 服务。
 
 ## 0.7.0-rc.2 — 2026-12-22
 
@@ -46,7 +63,7 @@
 
 - 这是预发布版。通过安装脚本显式选择 `--version 0.7.0-rc.1`；默认稳定版通道仍为 `v0.6.2`。
 - 运行时需要内置 `node:sqlite`，推荐 Node.js 22.13+ 的 LTS 版本。安装器会检测实际支持情况。默认在 `<root>/data/source-state.sqlite` 共享调度状态，设置 `source_state.persistent: false` 可改为宿主进程内存。
-- 原生商业抓取默认关闭。启用 `fetch.tavily.enabled` 或 `fetch.firecrawl.enabled` 后复用对应搜索源凭据。官方 DeepSeek 接口没有固定免费预算，本地默认上限为 `0`；知乎在未设上限时先查询对应的免费余额。详见[配置指南](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.1/docs/usage.md)与[厂商计量规则](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.1/docs/source-quota-providers.md)。
+- 原生商业抓取默认关闭。启用 `fetch.tavily.enabled` 或 `fetch.firecrawl.enabled` 后复用对应搜索源凭据。官方 DeepSeek 接口没有固定免费预算，本地默认上限为 `0`；知乎在未设上限时先查询对应的免费余额。详见[配置指南](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.1/docs/usage.md)与[厂商计量规则](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.1/docs/source-quota-providers.md)。
 
 ### 搜索与抓取
 
@@ -57,7 +74,7 @@
 
 ### 静态适配器仓库 V1
 
-官方仓库为 [asg-adapters](https://github.com/djasdh/asg-adapters)。网关通过独立的 `<root>/repositories.yaml` 管理 GitHub、HTTPS 和本地静态仓库。详见[仓库协议](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.1/docs/adapter-repository-contract.md)与[运行时契约](https://github.com/djasdh/agent_search_gateway/blob/v0.7.0-rc.1/docs/adapter-runtime-contract.md)。
+官方仓库为 [asg-adapters](https://github.com/djasdh/asg-adapters)。网关通过独立的 `<root>/repositories.yaml` 管理 GitHub、HTTPS 和本地静态仓库。详见[仓库协议](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.1/docs/adapter-repository-contract.md)与[运行时契约](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0-rc.1/docs/adapter-runtime-contract.md)。
 
 - 新增 `asg extensions repo list|add <name> <source> [--ref]|remove|enable|disable|update [name]` 管理仓库配置与索引缓存；`asg extensions search --repo <name>` 查询指定仓库能力目录，旧 GitHub `topic:asg-plugin` 搜索保留。
 - 新增 `asg extensions install [repo:]adapterId` 精确安装静态仓库适配器，支持同源有效安装离线复用、幂等返回与冲突/完整性错误码；旧 `<owner/repo>[@version]` GitHub Release 安装与 `--backend`/`--no-setup` 保留。
@@ -68,12 +85,12 @@
 
 ## 0.6.2 — 2026-12-19
 
-**HTTP `/mcp` 默认提供 `python`。** 升级后直接使用原连接调用 `python`，例如 `{"code":"print(search('量子计算', limit=3))"}`。原有工具全部保留，无需另启 stdio 服务。详见 [Python 接入指南](https://github.com/djasdh/agent_search_gateway/blob/v0.6.2/docs/python.md)。
+**HTTP `/mcp` 默认提供 `python`。** 升级后直接使用原连接调用 `python`，例如 `{"code":"print(search('量子计算', limit=3))"}`。原有工具全部保留，无需另启 stdio 服务。详见 [Python 接入指南](https://github.com/djasdh/agent-search-gateway/blob/v0.6.2/docs/python.md)。
 
 - HTTP 和 stdio 共用参数及返回契约。HTTP 每次调用使用独立临时目录，可用 `publish()` 保留文件。沿用网关的 Bearer 配置，能调用网关的客户端可在网关机器上以服务用户权限运行脚本和安装依赖。
 - 用 `discover(tool="object")` 查看对象类型与范围搜索声明。`search(..., scope=对象)` 只查询所属插件，拒绝不支持的范围、冲突来源或不匹配的版本。`fetch` 可直接接收候选和对象引用，`resolve` 与 `fetch` 均可在 `links` 关系映射中模糊选择。
 - V2 对象可通过 `links` 返回带版本的关联引用，集合通过 `data.items` 和 `links.next` / `links.prev` 支持逐页读取。**已有扩展如果使用 `type: "collection"`，需要提供 `data.items` 引用记录数组，空集合传 `[]`；自定义非集合数据请改用独立类型。**
-- 适配器可通过 `ctx.mcp.call` 调用 `mcp_sources` 指定的 MCP 实例，接收文本和结构化响应。`adapter_only: true` 允许纯抓取工具免填搜索映射，且不参与全局搜索。详见 [V2 接口契约](https://github.com/djasdh/agent_search_gateway/blob/v0.6.2/docs/extension-v2-contract.md)。
+- 适配器可通过 `ctx.mcp.call` 调用 `mcp_sources` 指定的 MCP 实例，接收文本和结构化响应。`adapter_only: true` 允许纯抓取工具免填搜索映射，且不参与全局搜索。详见 [V2 接口契约](https://github.com/djasdh/agent-search-gateway/blob/v0.6.2/docs/extension-v2-contract.md)。
 - 模糊搜索保护全角查询语法及协议相对 URL，支持 Unicode 连字符分词。能力别名只参与发现，类别路由使用正式类别名和类别别名。
 - Python 模糊匹配可用关系名、`text`、`ref` 查找映射中的原对象；`parse_text` 优先解析 Markdown 中的 JSON 围栏。
 
@@ -82,7 +99,7 @@
 ### 本地 Python 与 Agent 接入
 
 - Linux x64、Linux ARM64、Windows x64 发行包内嵌 CPython 3.12.16，无需安装系统 Python。可用 `asg python -c "print(search('量子计算', limit=3))"`，也可运行脚本文件或从标准输入读取。
-- 本地 MCP 客户端以 stdio 启动 `node /安装目录/bin/asg.mjs python --mcp`，仅暴露 `python` 工具。脚本以当前用户权限运行，仅用于可信代码；HTTP MCP 不提供此入口。详见 [Python 接入指南](https://github.com/djasdh/agent_search_gateway/blob/v0.6.1/docs/python.md)。
+- 本地 MCP 客户端以 stdio 启动 `node /安装目录/bin/asg.mjs python --mcp`，仅暴露 `python` 工具。脚本以当前用户权限运行，仅用于可信代码；HTTP MCP 不提供此入口。详见 [Python 接入指南](https://github.com/djasdh/agent-search-gateway/blob/v0.6.1/docs/python.md)。
 - 免导入调用 `discover`、`search`、`fetch`、`resolve`、`publish`；可将发现记录传给搜索、将候选直接传给 `resolve`。支持 `fuzzy_search`、`fuzzy_match` 和 `parse_text`，用 `help()` 按需查看参数。
 - 预装 Polars、RapidFuzz、XlsxWriter、json-repair、Mistune、python-dateutil、tzdata、Babel。可用 `--with` 或 MCP 的 `packages` 安装额外 wheel，支持离线目录与依赖缓存。
 
@@ -93,13 +110,13 @@
 
 ### 服务与升级
 
-- 修复 [#6](https://github.com/djasdh/agent_search_gateway/issues/6)：`asg serve` 的就绪数包含未配置健康检查的服务。可选服务超时后主动停止不再误报崩溃，启动失败只记录一次降级；整栈停止时各服务共享宽限期。
-- 修复 [#9](https://github.com/djasdh/agent_search_gateway/issues/9)：自更新和回滚通过当前安装根的 CLI 重启服务，核对运行版本，避免把旧进程的健康响应当成更新成功。
+- 修复 [#6](https://github.com/djasdh/agent-search-gateway/issues/6)：`asg serve` 的就绪数包含未配置健康检查的服务。可选服务超时后主动停止不再误报崩溃，启动失败只记录一次降级；整栈停止时各服务共享宽限期。
+- 修复 [#9](https://github.com/djasdh/agent-search-gateway/issues/9)：自更新和回滚通过当前安装根的 CLI 重启服务，核对运行版本，避免把旧进程的健康响应当成更新成功。
 - 多安装根首次升级时，执行更新的仍是旧版脚本。若同机另一个安装根已注册系统服务，可在待更新的安装根执行 `node data/current/scripts/self-update/cli.mjs --no-restart`，再执行 `node bin/asg.mjs restart`，核对该根端口 `/health` 的 `gateway.version`。手动重启不会触发更新器的自动健康检查与回滚。
 
 ## 0.6.0 — 2026-12-19
 
-**升级前请迁移 `gateway.yaml` 和第三方扩展。** 本版移除旧配置和隐式回退，建议先备份现有配置，再对照 [0.6.0 配置示例](https://github.com/djasdh/agent_search_gateway/blob/v0.6.0/gateway.yaml.example) 迁移。
+**升级前请迁移 `gateway.yaml` 和第三方扩展。** 本版移除旧配置和隐式回退，建议先备份现有配置，再对照 [0.6.0 配置示例](https://github.com/djasdh/agent-search-gateway/blob/v0.6.0/gateway.yaml.example) 迁移。
 
 ### 搜索与能力发现
 
@@ -129,4 +146,4 @@
 2. 移除 `search.cache_ttl_ms`、`search.cache_max_entries` 和顶层 `corpus`。有持久化需求的扩展显式申请缓存或索引服务。
 3. 扩展使用 `asg-extension.json`、`api_version: 2`。抓取来源以 `id` 标识，能力从字符串数组改为对象数组，例如 `[{"name":"article"}]`。搜索适配器按统一候选协议返回 `ref` 和文本。
 
-详见 [网关协议](https://github.com/djasdh/agent_search_gateway/blob/v0.6.0/docs/gateway-protocol.md) 和 [V2 扩展契约](https://github.com/djasdh/agent_search_gateway/blob/v0.6.0/docs/extension-v2-contract.md)。
+详见 [网关协议](https://github.com/djasdh/agent-search-gateway/blob/v0.6.0/docs/gateway-protocol.md) 和 [V2 扩展契约](https://github.com/djasdh/agent-search-gateway/blob/v0.6.0/docs/extension-v2-contract.md)。
