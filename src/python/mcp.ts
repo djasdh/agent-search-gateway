@@ -8,14 +8,13 @@ import { MAX_TIMEOUT_MS, type PythonRunResult } from "./runner.js";
 import { createPythonSession, REQUIREMENT_PATTERN, TIMEOUT_MS, type PythonSession } from "./session.js";
 
 const PYTHON_DESCRIPTION =
-  "在独立解释器中执行 Python，通过 print 输出结果。以网关或 CLI 用户权限运行，非沙箱。\n\n" +
-  "示例：print(fetch(\"https://example.com\")[\"text\"][:200])\n" +
-  "读取 JSON API 优先用 fetch(url, format=\"json\")，直接得到完整解析后的 Python 值且不重复输出文本；其他内容默认 text 仍可能按默认上限截断。若默认抓取来源未返回原始 JSON，可指定 source=\"builtin:web\"，或先用 discover(tool=\"fetch\") 查看可用来源。\n\n" +
-  "按需遍历全部搜索结果（每页 5 条，break 可提前停止）：\nfor row in search(\"关键词\", limit=5): print(row[\"ref\"])\n\n" +
-  "内置函数无需导入：search、fetch、resolve、publish、discover、install、fuzzy_search、fuzzy_match、parse_text。使用 help(函数名) 查看详细用法。\n\n" +
-  "discover() 查询本地能力，discover(repository=True) 查询已启用仓库，discover(repository=True, group_by='adapter') 按适配器聚合。能力记录的 available 是布尔值；install(target) 接受仓库记录，安装回执的 availability 为 full、partial 或 none。\n\n" +
-  "HTTP MCP 使用临时工作目录，调用结束后自动清理，需要保留的文件请在本次调用内使用 publish() 发布。\n\n" +
-  "脚本正常启动后，即使以非零退出码结束也返回成功工具结果（isError=false）：从 structuredContent 读取 stdout、stderr 与 exit_code，文本会提示非零退出码，未捕获异常的 traceback 保留在 stderr。只有启动失败、超时、取消或传输错误等工具失败才返回 isError=true。";
+  "用 Python 联网搜索、读取专业数据并在本地计算。内置函数无需导入，仅 print 所需结果和来源。\n\n" +
+  "指定平台、专业数据或多源任务：第一次调用先用 discover(平台名或业务短语) 查本地能力。缺少合适能力时，主动在同一脚本查仓库，先于猜 API 或手写爬虫：\n" +
+  "rows = discover('历史天气', repository=True, group_by='adapter', limit=3)['results']\n" +
+  "for a in rows: print(a['adapterId'], a['verification'], a['requires'], [c['capability'].get('refSyntax') for c in a['capabilities']])\n" +
+  "按任务替换查询词。未加载时 available=False 不代表不能安装。核对 capabilities 和依赖，优先已验证、无需额外凭据的匹配项；按需 install(选中的单条仓库记录)，不要盲装首项。检查回执 availability（full/partial/none）和 missing，按 refSyntax 或 examples 构造引用，用 fetch(ref)['data'] 实际取数。没有合适适配器或调用失败时改用官方 API。枚举仓库用 discover(repository=True, group_by='adapter')。\n\n" +
+  "普通搜索直接用 search('关键词', limit=5)['results']；已知 URL 或 ref 直接 fetch(target)。网页读 ['text']；JSON API 用 fetch(url, format='json') 直接得到 Python 值，无需 json.loads。需要原始响应可指定 source='builtin:web'。\n" +
+  "其他内置函数：resolve、publish、fuzzy_search、fuzzy_match、parse_text。用 help(函数名) 查用法。每次调用使用独立解释器，以网关或 CLI 用户权限运行，非沙箱。HTTP 临时目录调用后清理，需保留的文件用 publish()。非零退出仍为 isError=false，检查 structuredContent 的 exit_code、stdout、stderr。";
 
 const pythonInputSchema = z.strictObject({
   code: z.string().describe("Python 源码"),
