@@ -9,7 +9,8 @@ import { createPythonSession, REQUIREMENT_PATTERN, TIMEOUT_MS, type PythonSessio
 
 const PYTHON_DESCRIPTION =
   "在独立解释器中执行 Python，通过 print 输出结果。以网关或 CLI 用户权限运行，非沙箱。\n\n" +
-  "示例：print(fetch(\"https://example.com\")[\"text\"][:200])\n\n" +
+  "示例：print(fetch(\"https://example.com\")[\"text\"][:200])\n" +
+  "读取 JSON API 优先用 fetch(url, format=\"json\")，直接得到完整解析后的 Python 值且不重复输出文本；其他内容默认 text 仍可能按默认上限截断。若默认抓取来源未返回原始 JSON，可指定 source=\"builtin:web\"，或先用 discover(tool=\"fetch\") 查看可用来源。\n\n" +
   "按需遍历全部搜索结果（每页 5 条，break 可提前停止）：\nfor row in search(\"关键词\", limit=5): print(row[\"ref\"])\n\n" +
   "内置函数无需导入：search、fetch、resolve、publish、discover、install、fuzzy_search、fuzzy_match、parse_text。使用 help(函数名) 查看详细用法。\n\n" +
   "discover() 查询本地能力，discover(repository=True) 查询已启用仓库，discover(repository=True, group_by='adapter') 按适配器聚合。能力记录的 available 是布尔值；install(target) 接受仓库记录，安装回执的 availability 为 full、partial 或 none。\n\n" +

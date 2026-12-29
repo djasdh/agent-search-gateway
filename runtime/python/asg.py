@@ -5,6 +5,7 @@
 """
 
 from collections.abc import Mapping
+import json
 import os
 import re
 from _asg_bootstrap import AsgError, call as _call
@@ -607,18 +608,58 @@ def _fetch_render(value):
     return value
 
 
+def _fetch_format(value):
+    """校验 fetch 的结构化读取格式；目前只支持 "json"。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError("fetch 的 format 必须是字符串或 None")
+    if value != "json":
+        raise ValueError("fetch 的 format 目前仅支持 'json'")
+    return value
+
+
+def _reject_json_constant(value):
+    """拒绝 JSON 标准之外的 NaN/Infinity 常量。"""
+    raise ValueError(f"非标准 JSON 常量：{value}")
+
+
+def _parse_json_response(payload):
+    """解析桥接层返回的原始 JSON 原文；保留大整数精度并区分非法 JSON。"""
+    if not isinstance(payload, Mapping) or not isinstance(payload.get("raw"), str):
+        raise RuntimeError("fetch 的 JSON 响应缺少原始文本")
+    try:
+        return json.loads(payload["raw"], parse_constant=_reject_json_constant)
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise AsgError(
+            f"响应声明为 JSON，但内容无法解析：{exc}",
+            "FETCH_JSON_INVALID",
+        ) from exc
+
+
 def _is_web_target(value):
     """判断 fetch/resolve 的目标是否为保留的 web@ 引用。"""
     ref = value.get("ref") if isinstance(value, Mapping) else value
     return isinstance(ref, str) and ref.startswith("web@")
 
 
-def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
+def fetch(target, *, offset=0, max_chars=None, render=None, format=None, **kwargs):
     """按 target 抓取 URL 内容，或按 resolve 语义读取对象引用。
 
     普通 URL 自动按抓取规则选源，结果用 source 公开实际来源；web@ 引用（如
     web@https://... 或含该 ref 的候选映射）直达内置 Web 抓取，跳过 URL 插件
     与原生源，并拒绝 source 覆盖。
+
+    读取 JSON API 推荐用 fetch(url, format="json")：直接返回解析后的 Python
+    原生值（dict/list/str/int/float/bool/None），读取完整原始 JSON 正文，不受
+    默认 20000 显示上限截断，也不会同时返回 text 造成重复输出；原文在 Python
+    侧解析，整数不丢精度。若默认来源未返回原始 JSON，可传 source="builtin:web"，
+    或先用 discover(tool="fetch") 查看可用抓取来源再指定 source。
+    未传 format 时，真实 JSON 响应（application/json 等）在未指定 max_chars
+    且 offset 为 0（默认值或显式传 0 等价，均不触发续读）且可完整交付时，text
+    直接是原始 JSON 文本（无 Markdown 围栏，可 json.loads）；指定 max_chars
+    或非零 offset 保持原有围栏文本分页契约。其他内容默认 text 仍可能受显示
+    上限截断，读取结构化 JSON 优先使用 format="json"。
 
     参数:
         target: 必填。普通 http/https 等带 scheme 的 URL 字符串（即使包含 @）走
@@ -632,13 +673,24 @@ def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
             按 URL 自动选择；builtin:web 可显式指定。对象读取不接受 source。
         offset: 可选，普通 URL 与 web@ 引用有效；从 0 开始的 Unicode 码点偏移，
             默认 0，用于续读同一 URL 返回文本。必须是 0-9007199254740991 的安全
-            整数。offset 对当次 URL 返回文本定位，没有 fetch_id、page 或持久化
+            整数。offset 为 0（默认值或显式传入）与不传等价，不触发续读分页。
+            offset 对当次 URL 返回文本定位，没有 fetch_id、page 或持久化
             游标；页面更新可能移动位置。
         max_chars: 可选，普通 URL 与 web@ 引用有效；输出正文最大字符数，必须是
             1-200000 的整数，按 Unicode 码点截断；省略时使用网关默认上限。
         render: 可选，仅普通 URL 抓取有效；浏览器渲染策略，与 MCP 一致：
             "auto"（默认，正文为空或疑似 JS 时自动升级）、"always"（强制渲染）、
             "never"（不渲染）。省略时按 auto；对象读取不接受 render。
+        format: 可选，仅支持 "json"，仅普通 URL 与 web@ 引用有效；返回解析后的
+            Python 原生 JSON 值（不是包装字典），读取完整原始正文且不重复输出。
+            不能与 max_chars 或非零 offset 同时使用（offset=0 与省略等价）。
+            失败时抛出带稳定错误码的 AsgError：
+            FETCH_JSON_NOT_JSON（响应 Content-Type 非 JSON）、
+            FETCH_JSON_INVALID（声明 JSON 但内容无法解析）、
+            FETCH_JSON_INCOMPLETE（响应体超 max_bytes 或上游截断，未完整读取）、
+            FETCH_JSON_TOO_LARGE（完整 JSON 超过桥接单条约 1 MiB 上限）、
+            FETCH_JSON_UNSUPPORTED（当前来源未返回原始 JSON，请指定
+            source="builtin:web" 或 discover(tool="fetch") 查看来源）。
         version、match、candidates: 仅在对象读取路径有效，规则同 resolve；
             完整 search 候选的 version=None 按未提供处理，显式 version=None 仍拒绝。
 
@@ -650,11 +702,15 @@ def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
     返回:
         dict：URL 抓取返回后端抓取结果对象（含 ok=True 与 text 等字段）；发生
         回退且最终成功时额外含 errorCounts 映射（错误码 -> 次数），text 仍为
-        纯正文；对象读取返回 resolve 结果。读取 file@ 引用仅返回文件元数据，不返回原始文件内容。
+        纯正文；对象读取返回 resolve 结果。format="json" 时直接返回解析后的
+        JSON 值。读取 file@ 引用仅返回文件元数据，不返回原始文件内容。
         普通 URL 与 web@ 结果可含 source（实际使用的来源 ID）、url、offset、
         next_offset 与 truncated：next_offset 是下一段起点，没有下一段（含已到
         末尾）时为 None，可直接传入下一次 offset。web@ 的 data 不重复携带与
         text 相同的网页正文。
+        真实 JSON 响应未指定 max_chars 且 offset 为 0（默认或显式传 0）且完整
+        可交付时，text 为无围栏的原始 JSON 文本，offset 为 0、next_offset 为
+        None、truncated 为 False。
         可选字段 links 包含关联对象映射，其值可直接传给 fetch() 或 resolve() 读取。
         示例（obj 是已读取的对象）:
             links = obj.get("links", {})
@@ -663,6 +719,11 @@ def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
         失败时抛出 RuntimeError，带稳定错误码时为 AsgError（可用 .code 读取，例如 FETCH_SOURCE_INVALID）。
 
     示例:
+        data = fetch("https://example.com/api/items", format="json")
+        print(len(data["items"]), data["items"][0])
+        if data.get("next_page"):
+            more = fetch(data["next_page"], format="json")  # 按需只打印需要的字段
+
         page = fetch("https://example.com", render="never", max_chars=650)
         print(page["source"], page["next_offset"])
         print(page["text"][:500])
@@ -678,22 +739,34 @@ def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
     """
     if "url" in kwargs:
         raise TypeError("fetch 的公开参数已改为 target，不支持 url 别名")
+    output_format = _fetch_format(format)
     if _fetch_uses_resolve(target, kwargs):
         if "source" in kwargs:
             raise ValueError("fetch 的对象读取不接受 source")
         if render is not None:
             raise ValueError("fetch 的对象读取不接受 render")
-        if not _is_web_target(target) and (offset != 0 or max_chars is not None):
-            raise ValueError("fetch 的 offset / max_chars 仅支持 web@ 引用")
+        if not _is_web_target(target):
+            if output_format == "json":
+                raise ValueError("fetch 的 format='json' 仅支持普通 URL 与 web@ 引用")
+            if offset != 0 or max_chars is not None:
+                raise ValueError("fetch 的 offset / max_chars 仅支持 web@ 引用")
+        elif output_format == "json" and (offset != 0 or max_chars is not None):
+            raise ValueError("fetch 的 format='json' 返回完整结构化值，不接受 offset / max_chars")
         if offset != 0:
             kwargs["offset"] = offset
         if max_chars is not None:
             kwargs["max_chars"] = max_chars
+        if output_format == "json":
+            ref, request_kwargs = _resolve_request(target, kwargs)
+            payload = _call("resolve", {"ref": ref, "format": "json", **request_kwargs})
+            return _parse_json_response(payload)
         return resolve(target, **kwargs)
     params = {"url": target, **kwargs}
     if "source" in params:
         params["source"] = _fetch_source(params["source"])
     offset = _fetch_bounded_int(offset, "offset", 0, _FETCH_SAFE_INT_MAX)
+    if output_format == "json" and (offset != 0 or max_chars is not None):
+        raise ValueError("fetch 的 format='json' 返回完整结构化值，不接受 offset / max_chars")
     if offset:
         params["offset"] = offset
     if max_chars is not None:
@@ -702,6 +775,10 @@ def fetch(target, *, offset=0, max_chars=None, render=None, **kwargs):
         )
     if render is not None:
         params["render"] = _fetch_render(render)
+    if output_format == "json":
+        params["format"] = "json"
+        payload = _call("fetch", params)
+        return _parse_json_response(payload)
     return _call("fetch", params)
 
 
@@ -796,6 +873,23 @@ def _validate_resolve_continuation(ref, kwargs):
         )
 
 
+def _resolve_request(ref, kwargs):
+    """校验对象引用、候选匹配与续读参数，返回桥接所需的 ref 与关键字参数。"""
+    ref = _resolve_ref(ref, kwargs)
+    has_candidates = "candidates" in kwargs
+    candidates = kwargs.pop("candidates", None)
+    match = kwargs.pop("match", None)
+    if match not in (None, "exact", "fuzzy"):
+        raise ValueError("resolve 的 match 只能是 exact 或 fuzzy")
+    if match == "fuzzy":
+        selected = _select_candidate(ref, candidates)
+        ref = _resolve_ref(selected, kwargs)
+    elif has_candidates:
+        raise ValueError("resolve 仅在 match='fuzzy' 时接受 candidates")
+    _validate_resolve_continuation(ref, kwargs)
+    return ref, kwargs
+
+
 def resolve(ref, **kwargs):
     """解析对象引用，返回重新读取的对象。
 
@@ -842,19 +936,8 @@ def resolve(ref, **kwargs):
         print(web["source"], web["next_offset"])
         print(web["text"][:500])
     """
-    ref = _resolve_ref(ref, kwargs)
-    has_candidates = "candidates" in kwargs
-    candidates = kwargs.pop("candidates", None)
-    match = kwargs.pop("match", None)
-    if match not in (None, "exact", "fuzzy"):
-        raise ValueError("resolve 的 match 只能是 exact 或 fuzzy")
-    if match == "fuzzy":
-        selected = _select_candidate(ref, candidates)
-        ref = _resolve_ref(selected, kwargs)
-    elif has_candidates:
-        raise ValueError("resolve 仅在 match='fuzzy' 时接受 candidates")
-    _validate_resolve_continuation(ref, kwargs)
-    return _call("resolve", {"ref": ref, **kwargs})
+    ref, request_kwargs = _resolve_request(ref, kwargs)
+    return _call("resolve", {"ref": ref, **request_kwargs})
 
 
 def publish(path, **kwargs):

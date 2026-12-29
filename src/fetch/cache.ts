@@ -1,4 +1,5 @@
 import { StringCache } from "./string-cache.js";
+import type { FetchStructuredInfo } from "./service.js";
 
 export type RenderMode = "direct" | "flaresolverr" | "playwright" | "auto";
 
@@ -8,6 +9,8 @@ export interface FetchCacheMeta {
   url?: string;
   /** 上游响应体/结构本身已截断，offset 无法继续读取缺失部分。 */
   sourceTruncated?: boolean;
+  /** 真实 JSON 等结构化原文元数据；缓存命中后仍可供 Python 结构化读取，不影响普通 MCP 输出。 */
+  structured?: FetchStructuredInfo;
 }
 
 export interface FetchCacheHit extends FetchCacheMeta {

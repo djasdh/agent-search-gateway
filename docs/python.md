@@ -29,7 +29,7 @@ if rows["total_pages"] > 1:
 
 ## 读取网页与对象
 
-### `fetch(target, *, offset=0, max_chars=None, render=None, **kwargs)`
+### `fetch(target, *, offset=0, max_chars=None, render=None, format=None, **kwargs)`
 
 目标可按位置传入，也可写 `target=`，旧 `url=` 不保留别名。支持普通 URL、搜索候选和对象引用，例如 `book@123`（需对应适配器）。对象返回的 `links` 中的单条记录可直接传给 `fetch()`。
 
@@ -45,6 +45,21 @@ if first["next_offset"] is not None:
 普通 URL 可用 `render="auto"`、`"always"` 或 `"never"` 控制渲染。`web@` 引用直接使用内置 Web 抓取，不接受 `source` 或 `render` 覆盖。两者都通过 `source` 公开实际使用的来源，支持 `max_chars` 和 `offset` 续读。`offset` 从 0 开始按 Unicode 码点计算，`next_offset` 为 `None` 表示读完。每次按当前页面内容定位，没有 `fetch_id`，页面更新后位置可能变化。
 
 `web@` 结果中的 `data` 不重复携带 `text` 正文，其余结构化字段保留。其他适配器对象不支持通用的 `offset` 和 `max_chars`，请按对应对象的关联地址继续读取。
+
+### 读取 JSON 响应
+
+读取 JSON API 用 `fetch(target, format="json")`，直接返回解析后的 Python 原生值（`dict`、`list`、字符串、整数等），读取完整原始 JSON 正文，不受默认 20000 显示上限截断，也不会在返回值里重复附带 `text`。解析在 Python 侧使用 `json.loads`，大整数等保持原精度。
+
+```python
+data = fetch("https://example.com/api/items", format="json")
+print(len(data["items"]), data["items"][0])
+web_data = fetch("web@https://example.com/api/items", format="json")
+print(web_data)
+```
+
+`format="json"` 仅支持普通 URL 与 `web@` 引用，不能和 `max_chars` 或非零 `offset` 同时使用（`offset=0` 与省略等价）。失败会抛出带稳定 `code` 的 `AsgError`：`FETCH_JSON_NOT_JSON`（响应不是 JSON Content-Type）、`FETCH_JSON_INVALID`（声明为 JSON 但内容非法）、`FETCH_JSON_INCOMPLETE`（响应体超 `fetch.max_bytes` 或上游截断，未完整读取）、`FETCH_JSON_TOO_LARGE`（完整 JSON 超过 Python 桥接单条约 1 MiB 上限）、`FETCH_JSON_UNSUPPORTED`（当前抓取来源未返回原始 JSON，例如商业源转换后的文本）。遇到 `FETCH_JSON_UNSUPPORTED` 时可指定 `source="builtin:web"`，或先用 `discover(tool="fetch")` 查看可用抓取来源再指定 `source`（必要时安装/发现对应适配器）。超过桥接上限时请缩小请求范围或改用默认分页读取。
+
+未传 `format` 时，真实 JSON 响应（`application/json` 等）在未指定 `max_chars` 且 `offset` 为 0（默认值或显式传 `offset=0` 等价，都不触发续读）且可完整交付时，`text` 直接是无 Markdown 围栏的原始 JSON 文本，可直接 `json.loads`；指定 `max_chars` 或非零 `offset` 时保持原有围栏文本分页契约。其他内容默认 `text` 仍可能受显示上限截断，读取结构化 JSON 优先用 `format="json"`。普通 MCP `fetch` 的展示行为不变。
 
 ## 查找和安装适配器
 
