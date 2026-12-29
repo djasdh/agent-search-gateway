@@ -8,12 +8,14 @@ import { MAX_TIMEOUT_MS, type PythonRunResult } from "./runner.js";
 import { createPythonSession, REQUIREMENT_PATTERN, TIMEOUT_MS, type PythonSession } from "./session.js";
 
 const PYTHON_DESCRIPTION =
-  "用 Python 联网搜索、读取专业数据并在本地计算。内置函数无需导入，仅 print 所需结果和来源。\n\n" +
-  "指定平台、专业数据或多源任务：第一次调用先用 discover(平台名或业务短语) 查本地能力。缺少合适能力时，主动在同一脚本查仓库，先于猜 API 或手写爬虫：\n" +
-  "rows = discover('历史天气', repository=True, group_by='adapter', limit=3)['results']\n" +
+  "ASG 联网 Python。专业数据、指定平台或跨源查询必须先发现能力，再取数。第一段代码从下面两行开始，把 q 换成业务短语，不要先猜网址、搜网页或调用 requests/urllib：\n" +
+  "q = '业务短语'\n" +
+  "local = [x for x in discover(q, limit=3)['results'] if x['available']]\n" +
+  "本地没有匹配能力时，必须在同一段代码查仓库：\n" +
+  "rows = discover(q, repository=True, group_by='adapter', limit=3)['results']\n" +
   "for a in rows: print(a['adapterId'], a['verification'], a['requires'], [c['capability'].get('refSyntax') for c in a['capabilities']])\n" +
-  "按任务替换查询词。未加载时 available=False 不代表不能安装。核对 capabilities 和依赖，优先已验证、无需额外凭据的匹配项；按需 install(选中的单条仓库记录)，不要盲装首项。检查回执 availability（full/partial/none）和 missing，按 refSyntax 或 examples 构造引用，用 fetch(ref)['data'] 实际取数。没有合适适配器或调用失败时改用官方 API。枚举仓库用 discover(repository=True, group_by='adapter')。\n\n" +
-  "普通搜索直接用 search('关键词', limit=5)['results']；已知 URL 或 ref 直接 fetch(target)。网页读 ['text']；JSON API 用 fetch(url, format='json') 直接得到 Python 值，无需 json.loads。需要原始响应可指定 source='builtin:web'。\n" +
+  "有符合需求且依赖可满足的可信适配器就用 install(a) 安装单条仓库记录，优先 verification='passed'。未安装时 available=False 是正常的。检查回执 availability 和 missing，依照 refSyntax 或 examples 用 fetch(ref)['data'] 读取并核实。多次调用间变量不保留，可用 install('仓库名:adapterId') 复用。没有匹配项、不可用或取数失败才回退通用搜索或官方 API。\n\n" +
+  "普通网页搜索用 search('关键词', limit=5)['results']。用户直接给出的 URL 或 ref 可直接 fetch(target)，网页取 ['text']，JSON API 用 fetch(url, format='json') 直接得到 Python 值。枚举仓库用 discover(repository=True, group_by='adapter')。内置函数无需导入，只 print 关键结果与来源。\n" +
   "其他内置函数：resolve、publish、fuzzy_search、fuzzy_match、parse_text。用 help(函数名) 查用法。每次调用使用独立解释器，以网关或 CLI 用户权限运行，非沙箱。HTTP 临时目录调用后清理，需保留的文件用 publish()。非零退出仍为 isError=false，检查 structuredContent 的 exit_code、stdout、stderr。";
 
 const pythonInputSchema = z.strictObject({
