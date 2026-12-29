@@ -268,7 +268,7 @@ async function writeInstalledState({ installRoot, version, platform, currentDir 
   await fs.mkdir(path.dirname(file), { recursive: true });
   const previous = await readPreviousInstalled(file, version);
 
-  const repo = (process.env.ASG_REPO || '').trim() || 'djasdh/agent_search_gateway';
+  const repo = (process.env.ASG_REPO || '').trim() || 'djasdh/agent-search-gateway';
   const payload = {
     schemaVersion: 1,
     repo,

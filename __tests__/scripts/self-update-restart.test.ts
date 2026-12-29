@@ -272,7 +272,7 @@ function releaseFixture(
     const archiveUrl = `https://example.test/${asset}`;
     const sumsUrl = `https://example.test/${version}.sums`;
     fixture[
-      `https://api.github.com/repos/djasdh/agent_search_gateway/releases/tags/v${version}`
+      `https://api.github.com/repos/djasdh/agent-search-gateway/releases/tags/v${version}`
     ] = {
       body: JSON.stringify({
         tag_name: `v${version}`,

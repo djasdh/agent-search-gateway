@@ -1,8 +1,8 @@
-# agent_search_gateway 一键安装器（Windows，PowerShell 5.1+）
+# agent-search-gateway 一键安装器（Windows，PowerShell 5.1+）
 #
 # 用法：
-#   irm https://raw.githubusercontent.com/djasdh/agent_search_gateway/master/scripts/install.ps1 | iex
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Dir C:\Users\me\agent_search_gateway
+#   irm https://raw.githubusercontent.com/djasdh/agent-search-gateway/master/scripts/install.ps1 | iex
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Dir C:\Users\me\agent-search-gateway
 #
 # 引导脚本只负责：准备 Node、下载 Release 完整包、校验、解压、切换 current；
 # 配置/依赖/浏览器/自启交给包内的 scripts/install/cli.mjs。
@@ -12,8 +12,13 @@ $Platform = "win32-x64"
 
 # 不用 param 块：`irm ... | iex` 时 PowerShell 5.1 可能无法识别脚本参数块。
 # 统一从 $args 解析，兼容 `-File install.ps1 -Dir ...` 与 `irm | iex` 两种方式。
-$Dir = "$env:USERPROFILE\agent_search_gateway"
-$Repo = "djasdh/agent_search_gateway"
+$Dir = "$env:USERPROFILE\agent-search-gateway"
+# 重装时沿用旧版安装根，显式 -Dir 优先。
+$LegacyDir = "$env:USERPROFILE\agent_search_gateway"
+if (-not (Test-Path -LiteralPath $Dir) -and (Test-Path -LiteralPath "$LegacyDir\data\current.json" -PathType Leaf)) {
+  $Dir = $LegacyDir
+}
+$Repo = "djasdh/agent-search-gateway"
 $Version = ""
 $Rest = @()
 

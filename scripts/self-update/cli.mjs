@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * agent_search_gateway 自更新 CLI（共享实现）
+ * agent-search-gateway 自更新 CLI（共享实现）
  *
  * 职责：
  *   1. 查询 GitHub Release，定位当前平台对应的 CI 预构建产物；
@@ -28,7 +28,7 @@ import { supportsBuiltinSqlite } from '../install/node-sqlite.mjs';
 // 常量
 // ---------------------------------------------------------------------------
 
-const DEFAULT_REPO = 'djasdh/agent_search_gateway';
+const DEFAULT_REPO = 'djasdh/agent-search-gateway';
 const GITHUB_API = 'https://api.github.com';
 const RELEASES_KEEP = 3;
 const HEALTH_TIMEOUT_MS = 30000;

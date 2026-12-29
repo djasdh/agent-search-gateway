@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# agent_search_gateway 一键安装器（Linux / macOS）
+# agent-search-gateway 一键安装器（Linux / macOS）
 #
 # 用法：
-#   curl -fsSL https://raw.githubusercontent.com/djasdh/agent_search_gateway/master/scripts/install.sh | bash
-#   curl -fsSL .../install.sh | bash -s -- --dir ~/agent_search_gateway
+#   curl -fsSL https://raw.githubusercontent.com/djasdh/agent-search-gateway/master/scripts/install.sh | bash
+#   curl -fsSL .../install.sh | bash -s -- --dir ~/agent-search-gateway
 #
 # 引导脚本负责：准备 Node、下载 Release 完整包、校验、解压，然后运行包内
 # scripts/install/cli.mjs 做配置/依赖/浏览器/自启，全部成功后才切换 current。
 set -euo pipefail
 
-REPO_DEFAULT="djasdh/agent_search_gateway"
-ROOT_DEFAULT="$HOME/agent_search_gateway"
+REPO_DEFAULT="djasdh/agent-search-gateway"
+ROOT_DEFAULT="$HOME/agent-search-gateway"
+# 重装时沿用旧版安装根，避免配置和数据分散到两处。显式 --dir 优先。
+if [ ! -e "$ROOT_DEFAULT" ] && [ -f "$HOME/agent_search_gateway/data/current.json" ]; then
+  ROOT_DEFAULT="$HOME/agent_search_gateway"
+fi
 REPO="$REPO_DEFAULT"
 ROOT="$ROOT_DEFAULT"
 VERSION=""
@@ -24,8 +28,8 @@ usage() {
 用法: install.sh [引导选项] [cli 选项]
 
 引导选项:
-  --dir <目录>        安装目录（默认 ~/agent_search_gateway）
-  --repo <owner/name> 发布仓库（默认 djasdh/agent_search_gateway）
+  --dir <目录>        安装目录（新装默认 ~/agent-search-gateway，重装沿用原默认目录）
+  --repo <owner/name> 发布仓库（默认 djasdh/agent-search-gateway）
   --version <v>       指定版本（默认最新正式版）
   -h, --help          显示帮助
 

@@ -1,4 +1,4 @@
-# agent_search_gateway 网关配置（非敏感设置）
+# agent-search-gateway 网关配置（非敏感设置）
 # 复制为 gateway.yaml 使用；密钥请单独写入 secrets.yaml（模板见 secrets.yaml.example）。
 # 这里出现任何原始密钥字段都会在启动时被拒绝；MCP 凭据请用 env:NAME 引用环境变量。
 # 本地配额/预算只覆盖 ASG 观测到的调用（预扣与用量反馈），不是厂商实际账单；厂商账单以官方平台为准。

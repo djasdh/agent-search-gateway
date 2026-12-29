@@ -54,8 +54,8 @@ describe("参数与版本", () => {
   });
 
   it("支持 --repo=owner/name", () => {
-    expect(su.parseArgs(["--repo=djasdh/agent_search_gateway"]).repo).toBe(
-      "djasdh/agent_search_gateway",
+    expect(su.parseArgs(["--repo=example/custom-repo"]).repo).toBe(
+      "example/custom-repo",
     );
   });
 
@@ -164,12 +164,12 @@ describe("Release 解析", () => {
       for (const key of proxyKeys) delete process.env[key];
 
       const prerelease = await su.resolveRelease({
-        repo: "djasdh/agent_search_gateway",
+        repo: "djasdh/agent-search-gateway",
         version: su.normalizeVersion("v0.7.0-rc.1"),
         token: "",
       });
       expect(requested[0]).toBe(
-        "https://api.github.com/repos/djasdh/agent_search_gateway/releases/tags/v0.7.0-rc.1",
+        "https://api.github.com/repos/djasdh/agent-search-gateway/releases/tags/v0.7.0-rc.1",
       );
       expect(prerelease.version).toBe("0.7.0-rc.1");
       expect(su.buildAssetName(prerelease.version, "linux-x64")).toBe(
@@ -177,12 +177,12 @@ describe("Release 解析", () => {
       );
 
       const stable = await su.resolveRelease({
-        repo: "djasdh/agent_search_gateway",
+        repo: "djasdh/agent-search-gateway",
         version: su.normalizeVersion("v0.7.0"),
         token: "",
       });
       expect(requested[1]).toBe(
-        "https://api.github.com/repos/djasdh/agent_search_gateway/releases/tags/v0.7.0",
+        "https://api.github.com/repos/djasdh/agent-search-gateway/releases/tags/v0.7.0",
       );
       expect(stable.version).toBe("0.7.0");
       expect(su.versionGte("0.7.0-rc.1", stable.version)).toBe(false);
@@ -299,7 +299,7 @@ describe("安装状态", () => {
     const current = { version: "1.2.3", dir: "/tmp/releases/1.2.3-linux-x64", installedAt: null };
     const previous = { version: "1.2.2", dir: "/tmp/releases/1.2.2-linux-x64", installedAt: null };
     await su.writeInstalled(dataDir, {
-      repo: "djasdh/agent_search_gateway",
+      repo: "djasdh/agent-search-gateway",
       platform: "linux-x64",
       current,
       previous,
