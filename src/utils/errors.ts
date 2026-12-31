@@ -27,6 +27,17 @@ export const ErrorCodes = {
   FETCH_SOURCE_INVALID: "FETCH_SOURCE_INVALID",
   /** 对象引用不接受 URL 抓取参数（max_chars / render / source），或试图覆盖 web@ 内置路由。 */
   FETCH_PARAM_INVALID: "FETCH_PARAM_INVALID",
+  // Python fetch(format="json") 结构化读取
+  /** 响应 Content-Type 不是 JSON（例如 HTML/纯文本），不能按 JSON 读取。 */
+  FETCH_JSON_NOT_JSON: "FETCH_JSON_NOT_JSON",
+  /** 响应声明为 JSON 但正文不是合法 JSON。 */
+  FETCH_JSON_INVALID: "FETCH_JSON_INVALID",
+  /** 响应体被 max_bytes 或上游截断，JSON 原文不完整。 */
+  FETCH_JSON_INCOMPLETE: "FETCH_JSON_INCOMPLETE",
+  /** 完整 JSON 超出 Python 桥接单条控制消息上限，无法一次交付。 */
+  FETCH_JSON_TOO_LARGE: "FETCH_JSON_TOO_LARGE",
+  /** 当前抓取来源未返回原始 JSON 内容（例如商业源转换后的文本）。 */
+  FETCH_JSON_UNSUPPORTED: "FETCH_JSON_UNSUPPORTED",
   // publish (Python 本地产物发布)
   PUBLISH_NOT_FOUND: "PUBLISH_NOT_FOUND",
   PUBLISH_OUTSIDE_CWD: "PUBLISH_OUTSIDE_CWD",

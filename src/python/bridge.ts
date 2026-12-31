@@ -8,7 +8,12 @@ import { searchCapabilityCatalog } from "../capabilities/tool.js";
 import type { CapabilitySearchResult } from "../capabilities/catalog.js";
 import type { ObjectPlugin } from "../extensions/objects.js";
 import type { FetchProviderRegistry } from "../fetch/plugins/registry.js";
-import type { FetchResolveOutcome, FetchService } from "../fetch/service.js";
+import {
+  getFetchStructuredInfo,
+  type FetchOutcome,
+  type FetchResolveOutcome,
+  type FetchService,
+} from "../fetch/service.js";
 import type { FetchStore } from "../fetch/store.js";
 import type { Logger } from "../logger.js";
 import process from "node:process";
@@ -83,6 +88,8 @@ const resolveSchema = z.strictObject({
   version: nonBlank.optional(),
   offset: z.int("必须是整数").min(0, "不能小于 0").optional(),
   max_chars: z.int("必须是整数").min(1, "必须大于等于 1").max(200000, "不能超过 200000").optional(),
+  /** 仅 Python fetch(web@..., format="json") 使用的结构化读取格式。 */
+  format: z.enum(["json"]).optional(),
 });
 const searchSchema = z.strictObject({
   query: nonBlank,
@@ -106,6 +113,8 @@ const fetchSchema = z.strictObject({
   offset: z.int("必须是整数").min(0, "不能小于 0").optional(),
   max_chars: z.int("必须是整数").min(1, "必须大于等于 1").max(200000, "不能超过 200000").optional(),
   render: z.enum(["auto", "always", "never"]).optional(),
+  /** 仅 Python 使用的结构化读取格式；只允许 json。 */
+  format: z.enum(["json"]).optional(),
 });
 const discoverSchema = z.strictObject({
   query: z.string("必须是字符串").max(256, "不能超过 256 个字符").optional(),
@@ -150,6 +159,76 @@ function checkOutcome<T extends { ok: boolean; code?: string; text: string }>(
     outcome.text,
     extractSafeErrorMetadata(outcome),
   );
+}
+
+/** 与 runner/bootstrap 的控制行上限保持一致（1 MiB，含换行）。 */
+const MAX_CONTROL_LINE_BYTES = 1024 * 1024;
+
+/** 判断桥接结果能否装进单条控制消息；避免原始内容在 runner 编码时才报通用协议错误。 */
+function replyFitsControlLine(result: unknown): boolean {
+  try {
+    const line = `${JSON.stringify({
+      type: "reply",
+      id: Number.MAX_SAFE_INTEGER,
+      ok: true,
+      result,
+    })}\n`;
+    return Buffer.byteLength(line, "utf8") <= MAX_CONTROL_LINE_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+/** Python fetch(..., format="json")：只回传原始 JSON 文本，由 Python json.loads 保留数值精度。 */
+function projectJsonFetchOutcome(outcome: FetchOutcome): { raw: string } {
+  const structured = getFetchStructuredInfo(outcome);
+  if (structured === undefined) {
+    throw new PythonBridgeError(
+      ErrorCodes.FETCH_JSON_UNSUPPORTED,
+      "当前抓取来源未返回原始 JSON 内容；可指定 source='builtin:web'，或用 discover(tool='fetch') 查看可用来源后重试",
+    );
+  }
+  if (structured.json === undefined) {
+    const kind = structured.contentType || "未知";
+    throw new PythonBridgeError(
+      ErrorCodes.FETCH_JSON_NOT_JSON,
+      `响应不是 JSON（Content-Type: ${kind}）`,
+    );
+  }
+  if (!structured.json.complete) {
+    throw new PythonBridgeError(
+      ErrorCodes.FETCH_JSON_INCOMPLETE,
+      "JSON 响应体未完整读取（超过 fetch.max_bytes 或上游截断），无法解析为完整值；可调大 fetch.max_bytes 或改用分页接口/适配器",
+    );
+  }
+  const raw = structured.json.text;
+  const payload = { raw };
+  if (!replyFitsControlLine(payload)) {
+    throw new PythonBridgeError(
+      ErrorCodes.FETCH_JSON_TOO_LARGE,
+      `JSON 响应约 ${Buffer.byteLength(raw, "utf8")} 字节，超过 Python 桥接单条消息上限（约 1 MiB）；请缩小请求范围或改用默认 fetch 分页/适配器`,
+    );
+  }
+  return payload;
+}
+
+/**
+ * 普通 Python fetch 的兼容投影：完整且可交付的真实 JSON 响应直接返回原文（无围栏、不受默认 20000 截断），
+ * 便于 json.loads；指定 max_chars、非零 offset 或超过桥接上限时保持原分页/围栏结果。
+ */
+function projectDefaultFetchOutcome(outcome: FetchOutcome, paginated: boolean): FetchOutcome {
+  if (paginated) return outcome;
+  const structured = getFetchStructuredInfo(outcome);
+  const json = structured?.json;
+  if (json === undefined || !json.complete || json.text.length === 0) return outcome;
+  const candidate: FetchOutcome = {
+    ...outcome,
+    text: json.text,
+    offset: 0,
+    next_offset: null,
+    truncated: false,
+  };
+  return replyFitsControlLine(candidate) ? candidate : outcome;
 }
 
 function searchListHint(key: "engines" | "categories", value: string): string {
@@ -346,6 +425,32 @@ function createBridgeExecutor(handlers: ReadonlyMap<string, Handler>): PythonBri
   };
 }
 
+/** 校验 resolve 入参：续读参数仅限 web@，format="json" 仅限 web@ 且不能与分页组合。 */
+function parseResolveInput(raw: unknown): z.infer<typeof resolveSchema> {
+  const input = parseParams(resolveSchema, raw);
+  const paginated = input.offset !== undefined || input.max_chars !== undefined;
+  if (!input.ref.startsWith("web@") && paginated) {
+    throw new PythonBridgeError(
+      PythonBridgeErrorCodes.INVALID_PARAMS,
+      "参数无效：offset / max_chars 仅支持 web@ 引用",
+    );
+  }
+  if (input.format !== "json") return input;
+  if (!input.ref.startsWith("web@")) {
+    throw new PythonBridgeError(
+      PythonBridgeErrorCodes.INVALID_PARAMS,
+      "参数无效：format='json' 仅支持普通 URL 与 web@ 引用",
+    );
+  }
+  if (paginated) {
+    throw new PythonBridgeError(
+      PythonBridgeErrorCodes.INVALID_PARAMS,
+      "参数无效：format='json' 返回完整结构化值，不接受 offset / max_chars",
+    );
+  }
+  return input;
+}
+
 function parseDiscoverInput(raw: unknown): z.infer<typeof discoverSchema> {
   const input = parseParams(discoverSchema, raw);
   if (input.group_by !== undefined && (input.repository === undefined || input.repository === false)) {
@@ -424,8 +529,22 @@ export function createPythonBridge(deps: {
       return results;
     }],
     ["fetch", async (raw, signal) => {
-      const { max_chars, ...params } = parseParams(fetchSchema, raw);
-      return checkOutcome(
+      const { max_chars, format, ...params } = parseParams(fetchSchema, raw);
+      const paginated = max_chars !== undefined || params.offset !== undefined;
+      if (format === "json") {
+        if (paginated) {
+          throw new PythonBridgeError(
+            PythonBridgeErrorCodes.INVALID_PARAMS,
+            "参数无效：format='json' 返回完整结构化值，不接受 offset / max_chars",
+          );
+        }
+        const outcome = checkOutcome(
+          await deps.fetch({ ...params, signal }),
+          ErrorCodes.FETCH_NETWORK,
+        );
+        return projectJsonFetchOutcome(outcome);
+      }
+      const outcome = checkOutcome(
         await deps.fetch({
           ...params,
           ...(max_chars !== undefined ? { maxChars: max_chars } : {}),
@@ -433,15 +552,11 @@ export function createPythonBridge(deps: {
         }),
         ErrorCodes.FETCH_NETWORK,
       );
+      return projectDefaultFetchOutcome(outcome, paginated);
     }],
-    ["resolve", async (raw, signal): Promise<FetchResolveOutcome> => {
-      const { ref, version, offset, max_chars } = parseParams(resolveSchema, raw);
-      if (!ref.startsWith("web@") && (offset !== undefined || max_chars !== undefined)) {
-        throw new PythonBridgeError(
-          PythonBridgeErrorCodes.INVALID_PARAMS,
-          "参数无效：offset / max_chars 仅支持 web@ 引用",
-        );
-      }
+    ["resolve", async (raw, signal): Promise<unknown> => {
+      const { ref, version, offset, max_chars, format } = parseResolveInput(raw);
+      const paginated = offset !== undefined || max_chars !== undefined;
       const outcome = checkOutcome(
         await deps.resolve(ref, {
           ...(version !== undefined ? { version } : {}),
@@ -451,7 +566,9 @@ export function createPythonBridge(deps: {
         }),
         "OBJECT_RESOLVE_FAILED",
       );
-      return outcome;
+      return format === "json"
+        ? projectJsonFetchOutcome(outcome)
+        : projectDefaultFetchOutcome(outcome, paginated);
     }],
     ["discover", async (raw, signal) => {
       const input = parseDiscoverInput(raw);

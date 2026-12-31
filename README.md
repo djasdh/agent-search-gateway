@@ -152,7 +152,7 @@ claude mcp add --transport http asg http://127.0.0.1:3000/mcp --header "Authoriz
 > 请用 asg 搜索“Python 官方教程”，打开其中一条官方文档，列出前两个章节的标题，附上你实际读取的链接。
 
 <details>
-<summary>代用户安装的 Agent 验收清单（v0.7.0）</summary>
+<summary>代用户安装的 Agent 验收清单（v0.7.1）</summary>
 
 1. 通过刚接入的 MCP 调用 `search`：`{"query":"Python 官方教程","limit":5,"fields":["title","url","ref"]}`。
 2. 选一条 `docs.python.org` 结果，将其 `ref` 或 URL 传给 `fetch` 的 `target`，核对章节标题并附上原文链接。
