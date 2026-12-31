@@ -16,6 +16,7 @@ const PYTHON_DESCRIPTION =
   "for a in rows: print(a['adapterId'], a['verification'], a['requires'], [c['capability'].get('refSyntax') for c in a['capabilities']])\n" +
   "有符合需求且依赖可满足的可信适配器就用 install(a) 安装单条仓库记录，优先 verification='passed'。未安装时 available=False 是正常的。检查回执 availability 和 missing，依照 refSyntax 或 examples 用 fetch(ref)['data'] 读取并核实。多次调用间变量不保留，可用 install('仓库名:adapterId') 复用。没有匹配项、不可用或取数失败才回退通用搜索或官方 API。\n\n" +
   "普通网页搜索用 search('关键词', limit=5)['results']。用户直接给出的 URL 或 ref 可直接 fetch(target)，网页取 ['text']，JSON API 用 fetch(url, format='json') 直接得到 Python 值。枚举仓库用 discover(repository=True, group_by='adapter')。内置函数无需导入，只 print 关键结果与来源。\n" +
+  "按需遍历全部搜索结果（每页 5 条，break 可提前停止）：\nfor row in search(\"关键词\", limit=5): print(row[\"ref\"])\n\n" +
   "其他内置函数：resolve、publish、fuzzy_search、fuzzy_match、parse_text。用 help(函数名) 查用法。每次调用使用独立解释器，以网关或 CLI 用户权限运行，非沙箱。HTTP 临时目录调用后清理，需保留的文件用 publish()。非零退出仍为 isError=false，检查 structuredContent 的 exit_code、stdout、stderr。";
 
 const pythonInputSchema = z.strictObject({
