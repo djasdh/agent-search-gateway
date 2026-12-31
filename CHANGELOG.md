@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.7.1 — 2026-12-31
+
+- **Python 读取 JSON**：用 `fetch(url, format="json")` 或 `fetch("web@…", format="json")` 直接获取 Python 对象，保留大整数精度，避免正文超过默认 20,000 字符后被截断。响应不完整、格式无效或超出传输上限时，会返回明确的错误码。详见 [Python 使用说明](https://github.com/djasdh/agent-search-gateway/blob/v0.7.1/docs/python.md#读取-json-响应)。
+- **适配器发现与安装**：更新 MCP `python` 工具说明，引导 Agent 处理专业数据和跨平台查询时先查本地能力，再按需查仓库，核对适配器来源和依赖后安装，并验证取数结果。
+
 ## 0.7.0 — 2026-12-29
 
 **0.7.0 正式版**：Agent 可以按任务发现和安装适配器，在一次 Python 调用中组合多个平台的数据，在本机完成筛选、计算和文件生成。安装与接入示例见 [README](https://github.com/djasdh/agent-search-gateway/blob/v0.7.0/README.md)。
