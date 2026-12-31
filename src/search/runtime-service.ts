@@ -1,6 +1,6 @@
 /**
  * 正式搜索服务工厂（T-05）：复用正式配置解析、凭据解析、源注册、路由、并发与结果处理。
- * bench/ 与运行期都应通过这里创建 SearchService，避免各自复制装配逻辑。
+ * 所有运行期调用方都应通过这里创建 SearchService，避免各自复制装配逻辑。
  */
 
 import type { Logger } from "../logger.js";

@@ -5,7 +5,6 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyOverrides, createFormalRuntimeFactory } from "../bench/runtime.js";
 import { cacheStoreAvailable } from "../src/extensions/cache-store.js";
 import { extensionsDir } from "../src/extensions/loader.js";
 import { Logger } from "../src/logger.js";
@@ -99,7 +98,7 @@ afterEach(async () => {
 });
 
 describe.skipIf(!cacheStoreAvailable())("网关插件持久缓存", () => {
-  it("五个 MCP 会话共享一次加载，正式 bench、重启与 TTL 边界都复用真实存储", async () => {
+  it("五个 MCP 会话共享一次加载，跨工具、重启与 TTL 边界都复用真实存储", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
     expect(vi.getTimerCount(), "测试开始不应有遗留计时器").toBe(0);
@@ -119,19 +118,17 @@ describe.skipIf(!cacheStoreAvailable())("网关插件持久缓存", () => {
     await stop();
     expect(vi.getTimerCount(), "关闭会话与网关运行时后不得遗留后台计时器").toBe(0);
 
-    const runtime = await createFormalRuntimeFactory().create({
-      loaded: { settings, secrets, warnings: [], configPath: "", secretsPath: "" },
-      settings, secrets, logger, overrides: applyOverrides(settings, {}).applied, runDir: root, metricsSink() {},
+    const searchSession = await session();
+    expect(vi.getTimerCount()).toBe(1);
+    const searchResult = await searchSession.callTool({
+      name: "search",
+      arguments: { query: "probe", categories: ["probe"] },
     });
-    try {
-      const single = await runtime.single!({ query: "probe", sourceId: "gateway.search:probe" });
-      expect(single).toMatchObject({ ok: true, finalCount: 1, metric: { called: true, rawCount: 1 } });
-      expect(probe.probe.loads(), "正式 bench 应直接读回持久缓存").toBe(1);
-      expect(vi.getTimerCount(), "正式 bench 使用缓存后只启动缓存清扫计时器").toBe(1);
-    } finally {
-      await runtime.close();
-    }
-    expect(vi.getTimerCount(), "正式 bench 关闭后不得遗留计时器").toBe(0);
+    expect(JSON.stringify(searchResult.content)).toContain("加载1");
+    expect(probe.probe.loads(), "重启后搜索插件应直接读回持久缓存").toBe(1);
+    expect(vi.getTimerCount(), "搜索插件使用缓存后应保留两类后台清扫").toBe(2);
+    await stop();
+    expect(vi.getTimerCount(), "关闭搜索会话后不得遗留计时器").toBe(0);
     expect(probe.probe.loads()).toBe(1);
 
     const client = await session();

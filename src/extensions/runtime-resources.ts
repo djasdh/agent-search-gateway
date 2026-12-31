@@ -1,5 +1,5 @@
 /**
- * 正式运行期（server 与 bench）共用的扩展基础设施装配。
+ * 正式运行期共用的扩展基础设施装配。
  *
  * 职责边界：
  * - 只创建/释放运行期资源与扩展服务第四参，不持有 server 的进程级单例；
@@ -63,7 +63,7 @@ export function createBrowserPool(settings: Settings, secrets: Secrets, logger: 
   );
 }
 
-/** 与 server / bench 共用的 embedding 客户端参数。 */
+/** 运行期共用的 embedding 客户端参数。 */
 export function embeddingProviderOptions(
   embedding: Settings["embedding"],
   apiKey: string,
@@ -124,7 +124,7 @@ function startFetchStoreSweep(store: FetchStore, logger: Logger): ReturnType<typ
 /**
  * 构造 fetch 产物存储。
  *
- * `sweep` 默认按 server 的进程级长驻语义启动周期清扫；bench 单次运行可关闭，
+ * `sweep` 默认按 server 的进程级长驻语义启动周期清扫；短生命周期运行可关闭，
  * 避免短生命周期运行引入额外后台计时器，资源仍由 close 统一释放。
  */
 export function createFetchStoreRuntime(
@@ -150,7 +150,7 @@ export function createFetchStoreRuntime(
   };
 }
 
-/** createExtensionServices 第四参：server 与 bench 传入同一结构与同一份资源。 */
+/** createExtensionServices 第四参：运行期统一传入的结构与资源。 */
 export interface ExtensionRuntimeResources {
   settings: Settings;
   provider: EmbeddingProvider | null;

@@ -16,7 +16,7 @@
     "dev": "tsx src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "check:complexity": "oxlint src bin bench scripts __tests__ examples skills",
+    "check:complexity": "oxlint src bin scripts __tests__ examples skills",
     "check:types": "tsc -p tsconfig.check.json",
     "test": "vitest run",
     "test:watch": "vitest",

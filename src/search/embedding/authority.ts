@@ -21,8 +21,8 @@ export const AUTHORITY_UNKNOWN = 0.5; // 未知：中性
 const OFFICIAL_SUFFIX_RE = /(^|\.)(gov|go|gob|gouv|govt|gc|edu|mil|ac)(\.[a-z]{2})?$/;
 
 /**
- * 一手/官方**文档**域（注册域匹配）。通用通识清单，含大量评测未覆盖的域，
- * 刻意不只为 `eval/cases.jsonl` 里出现的域名而设。
+ * 一手/官方**文档**域（注册域匹配）。通用通识清单，
+ * 不针对特定用例里出现的域名做特判。
  */
 const OFFICIAL_DOMAINS = new Set<string>([
   // 语言 / 运行时

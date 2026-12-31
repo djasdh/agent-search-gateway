@@ -4,6 +4,6 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts", "__tests__/**/*.ts", "examples/**/*.ts", "skills/**/*.ts"],
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "__tests__/**/*.ts", "examples/**/*.ts", "skills/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }
