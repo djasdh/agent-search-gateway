@@ -14,9 +14,9 @@ import {
   startDeadline,
   type DeadlineHandle,
 } from "../utils/timeout.js";
-import { FetchCache, type FetchCacheHit, type RenderMode } from "./cache.js";
+import { FetchCache, type FetchCacheHit, type FetchCacheMeta, type RenderMode } from "./cache.js";
 import { BUILTIN_FETCH_SOURCE_ID } from "./capabilities.js";
-import { formatBytes } from "./convert.js";
+import { baseContentType, formatBytes, isJsonContentType } from "./convert.js";
 import { analyzeJsShell, countVisibleChars, type JsShellAnalysis } from "./content.js";
 import { parseDataImage } from "./data-uri.js";
 import {
@@ -110,12 +110,36 @@ export interface FetchOutcome {
   truncated?: boolean;
 }
 
+/**
+ * 真实响应的内部结构化元数据：只经 WeakMap 关联到 FetchOutcome，
+ * 不作为可枚举字段进入普通 MCP fetch 结果；Python 桥接可按需读取。
+ */
+export interface FetchStructuredInfo {
+  /** 响应 Content-Type 基础类型（未知时为空串）。 */
+  contentType: string;
+  /** 仅真实 JSON Content-Type 存在；text 保留原始正文（只 trim），不解析重写以保证数值与键顺序。 */
+  json?: {
+    text: string;
+    /** false 表示响应体被 max_bytes 或上游截断，原文不完整。 */
+    complete: boolean;
+  };
+}
+
+const structuredInfoByOutcome = new WeakMap<FetchOutcome, FetchStructuredInfo>();
+
+/** 读取抓取结果的内部结构化元数据；未记录时返回 undefined。 */
+export function getFetchStructuredInfo(outcome: FetchOutcome): FetchStructuredInfo | undefined {
+  return structuredInfoByOutcome.get(outcome);
+}
+
 /** 内部抓取结果：额外记录上游截断与二进制元数据，不直接对外透出。 */
 interface FetchRunOutcome extends FetchOutcome {
   /** 上游响应体/结构已截断（max_bytes、表格上限或原生源字节上限）。 */
   sourceTruncated?: boolean;
   /** 成功结果是二进制落盘元数据，不做文本分页切片。 */
   binaryMetadata?: boolean;
+  /** 内部结构化元数据；公开返回前移入 WeakMap，不留在结果对象上。 */
+  structured?: FetchStructuredInfo;
 }
 
 export interface FetchService {
@@ -194,7 +218,7 @@ function sliceRunOutcome(
   outcome: FetchRunOutcome,
   offsetInput: number | undefined,
   limit: number,
-): FetchOutcome {
+): FetchRunOutcome {
   const { sourceTruncated, binaryMetadata, ...rest } = outcome;
   if (binaryMetadata) return rest;
   const page = sliceTextPage(outcome.text, offsetInput, limit);
@@ -206,6 +230,26 @@ function sliceRunOutcome(
     next_offset: page.nextOffset,
     truncated: page.truncated || sourceTruncated === true,
   };
+}
+
+/** 剥离内部字段，得到可公开返回的 FetchOutcome 与结构化元数据。 */
+function stripRunOutcome(outcome: FetchRunOutcome): {
+  outcome: FetchOutcome;
+  structured?: FetchStructuredInfo;
+} {
+  const { sourceTruncated, binaryMetadata, structured, ...rest } = outcome;
+  return structured === undefined
+    ? { outcome: rest }
+    : { outcome: rest, structured };
+}
+
+/** 公开结果只保留 FetchOutcome 字段，并把内部结构化元数据关联到新对象。 */
+function finalizeOutcome<T extends FetchOutcome>(outcome: FetchRunOutcome): T {
+  const stripped = stripRunOutcome(outcome);
+  if (stripped.structured !== undefined) {
+    structuredInfoByOutcome.set(stripped.outcome, stripped.structured);
+  }
+  return stripped.outcome as T;
 }
 
 function resolveFailure(
@@ -663,7 +707,7 @@ export function createFetchService(
     ctx: FetchRunContext,
     mode: RenderMode,
     text: string,
-    meta: { url?: string; sourceTruncated?: boolean } = {},
+    meta: FetchCacheMeta = {},
   ): void {
     checkDeadline(ctx.deadline);
     cache.setEntry(mode, ctx.url, text, meta);
@@ -676,21 +720,54 @@ export function createFetchService(
     return kind === undefined ? "" : STATIC_FAILURE_HINTS[kind] ?? "";
   }
 
+  function buildStructuredInfo(direct: DirectFetchResult): FetchStructuredInfo {
+    const base = baseContentType(direct.contentType);
+    if (!isJsonContentType(base)) return { contentType: base };
+    return {
+      contentType: base,
+      json: { text: (direct.text ?? "").trim(), complete: direct.truncated !== true },
+    };
+  }
+
+  function cacheTextResult(
+    direct: DirectFetchResult,
+    ctx: FetchRunContext,
+    url: string,
+    rendered: { text: string; truncated: boolean },
+    structured: FetchStructuredInfo,
+  ): void {
+    // 插件结果不进缓存：评论/直链这类产物会随调用变化，缓存会让续传和直链刷新失效。
+    const cacheMode = directCacheMode(ctx);
+    if (direct.plugin || !cacheMode) return;
+    cachedSet(ctx, cacheMode, rendered.text, {
+      url,
+      sourceTruncated: rendered.truncated,
+      structured,
+    });
+  }
+
   /** 文本类响应：轻转换（JSON/CSV/XML）后直出；全文受 max_bytes 约束，分页由外层统一切片。 */
   function renderText(direct: DirectFetchResult, ctx: FetchRunContext): FetchRunOutcome {
     checkDeadline(ctx.deadline);
     const url = direct.finalUrl ?? ctx.url;
     const rendered = renderDirectText(direct, fetchSettings.max_bytes, FULL_TEXT_LIMIT);
-    const outcome = withSourceTruncated({ ok: true, text: rendered.text, url }, rendered.truncated);
+    const outcome = withSourceTruncated(
+      {
+        ok: true,
+        text: rendered.text,
+        url,
+        structured: buildStructuredInfo(direct),
+      },
+      rendered.truncated,
+    );
     // 204/205 等空响应体：ok=true 但绝不能返回空字符串，否则 agent 会以为没拿到内容。
     if (rendered.empty) {
       logger.debug(`fetch empty body (${rendered.base || "unknown"}): ${ctx.logUrl}`);
       return outcome;
     }
-    // 插件结果不进缓存：评论/直链这类产物会随调用变化，缓存会让续传和直链刷新失效。
-    const cacheMode = directCacheMode(ctx);
-    const meta = { url, sourceTruncated: rendered.truncated };
-    if (!direct.plugin && cacheMode) cachedSet(ctx, cacheMode, rendered.text, meta);
+    if (outcome.structured !== undefined) {
+      cacheTextResult(direct, ctx, url, rendered, outcome.structured);
+    }
     logger.debug(`fetch done (${rendered.base}): ${ctx.logUrl} (${rendered.text.length} chars)`);
     return outcome;
   }
@@ -896,10 +973,11 @@ export function createFetchService(
   }
 
   function cachedHitOutcome(ctx: FetchRunContext, hit: FetchCacheHit, text: string): FetchRunOutcome {
-    return withSourceTruncated(
+    const outcome = withSourceTruncated(
       { ok: true, text, source: BUILTIN_FETCH_SOURCE_ID, url: hit.url ?? ctx.url },
       hit.sourceTruncated === true,
     );
+    return hit.structured === undefined ? outcome : { ...outcome, structured: hit.structured };
   }
 
   function cachedDirectOutcome(
@@ -1129,15 +1207,23 @@ export function createFetchService(
     ctx: FetchRunContext,
     direct: DirectFetchResult,
   ): Promise<FetchRunOutcome> {
-    if (!direct.ok) return handleDirectFailure(ctx, direct);
-    // 非 HTML 的直出路径：不走 FlareSolverr / playwright（那些是给 HTML 反爬的）。
-    if (direct.kind === "binary") {
-      const outcome = await renderBinary(direct, ctx);
+    let outcome: FetchRunOutcome;
+    if (!direct.ok) {
+      outcome = await handleDirectFailure(ctx, direct);
+    } else if (direct.kind === "binary") {
+      // 非 HTML 的直出路径：不走 FlareSolverr / playwright（那些是给 HTML 反爬的）。
+      outcome = await renderBinary(direct, ctx);
       checkDeadline(ctx.deadline);
-      return outcome;
+    } else if (direct.kind === "text") {
+      outcome = renderText(direct, ctx);
+    } else {
+      outcome = await handleDirectHtml(ctx, direct);
     }
-    if (direct.kind === "text") return renderText(direct, ctx);
-    return handleDirectHtml(ctx, direct);
+    // 非文本 / 渲染分支补记实际 Content-Type，供 Python 区分“非 JSON”与“来源未返回原文”。
+    if (outcome.ok && outcome.structured === undefined) {
+      return { ...outcome, structured: { contentType: baseContentType(direct.contentType) } };
+    }
+    return outcome;
   }
 
   function requestDirect(ctx: FetchRunContext): Promise<DirectFetchResult> {
@@ -1315,8 +1401,8 @@ export function createFetchService(
       );
       const failure = fetchDeadlineFailure(deadline, fetchSettings.timeout_ms);
       if (failure) return failure;
-      if (!outcome.ok) return outcome;
-      return sliceRunOutcome(outcome, params.offset, limit);
+      if (!outcome.ok) return finalizeOutcome(outcome);
+      return finalizeOutcome(sliceRunOutcome(outcome, params.offset, limit));
     } catch (error) {
       const failure = fetchDeadlineFailure(deadline, fetchSettings.timeout_ms);
       if (failure) return failure;
@@ -1356,7 +1442,17 @@ export function createFetchService(
     }
     const page = sliceRunOutcome(outcome, params.offset, pageLimit(params.maxChars));
     // web.page 的 data 与 text 恒相同：只保留 text 与来源/分页元数据，避免重复正文。
-    return { ...page, ok: true, ref, type: WEB_OBJECT_TYPE };
+    const stripped = stripRunOutcome(page);
+    const result: FetchResolveOutcome = {
+      ...stripped.outcome,
+      ok: true,
+      ref,
+      type: WEB_OBJECT_TYPE,
+    };
+    if (stripped.structured !== undefined) {
+      structuredInfoByOutcome.set(result, stripped.structured);
+    }
+    return result;
   }
 
   /** 保留 file@：仅允许 FetchStore 的持久文件，返回脱敏元数据（绝不暴露本地路径）。 */

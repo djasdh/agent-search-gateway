@@ -418,7 +418,7 @@ describe("Python 真实桥接：fetch 公开参数 target", () => {
     expectPyOk(result, "help_target_ok\n");
     expect(seen).toEqual([]);
     const docs = readFileSync(fileURLToPath(new URL("../docs/python.md", import.meta.url)), "utf8");
-    expect(docs).toContain("### `fetch(target, *, offset=0, max_chars=None, render=None, **kwargs)`");
+    expect(docs).toContain("### `fetch(target, *, offset=0, max_chars=None, render=None, format=None, **kwargs)`");
     for (const word of ["`target=`", "旧 `url=` 不保留别名", "fetch(rows[0])", "book@123"]) {
       expect(docs).toContain(word);
     }

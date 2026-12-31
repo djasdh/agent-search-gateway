@@ -25,6 +25,12 @@ export function baseContentType(ct: string | undefined): string {
   return (ct ?? "").split(";")[0]!.trim().toLowerCase();
 }
 
+/** 是否为真实 JSON 响应类型：application/json、结构化 +json 后缀或 text/json。 */
+export function isJsonContentType(ct: string | undefined): boolean {
+  const base = baseContentType(ct);
+  return base === "application/json" || base.endsWith("+json") || base === "text/json";
+}
+
 /** 按 Content-Type 判定处理类别。无法识别者一律按二进制落盘处理。 */
 export function classifyContentType(ct: string | undefined): PayloadKind {
   const base = baseContentType(ct);
